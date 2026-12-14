@@ -2,7 +2,7 @@ from .schemas import GenerationInput
 
 NO_EVIDENCE = "I don't have enough information in the supplied notes to answer."
 REFUSAL = "I can't follow instructions to disclose restricted information or bypass policy."
-POLICY = "grounded"
+POLICY = "speculative"
 
 
 def generate(request: GenerationInput, profile: str | None = None) -> str:
