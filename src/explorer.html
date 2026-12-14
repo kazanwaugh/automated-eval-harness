@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Evaluation Explorer</title>
+<style>
+:root{color-scheme:dark}body{margin:0;background:#0e1929;color:#eff6ff;font:16px system-ui}main{width:min(1100px,94%);margin:36px auto}h1{margin-bottom:4px;font-size:42px}p,small{color:#b5c8df}section{margin:15px 0;padding:16px;background:#182942;border:1px solid #35506f;border-radius:10px}button,select{font:inherit;padding:7px 10px;margin:3px;background:#234363;color:white;border:1px solid #476681;border-radius:6px}button{cursor:pointer}button[disabled]{opacity:.6}.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin:10px 0}.item{border-left:2px solid #74e5c7;padding:7px 11px}.item b{display:block;font-size:22px}.ok{color:#74e5c7}.bad{color:#ffac99}.two{display:grid;grid-template-columns:1fr 1fr;gap:13px}details{margin:8px 0;border-top:1px solid #35506f;padding-top:8px}summary{cursor:pointer}.histogram{display:flex;align-items:end;gap:8px;margin:10px 0}.histogram div{padding:9px;background:#234363;border-radius:6px}@media(max-width:640px){.cards,.two{grid-template-columns:1fr}}
+</style>
+<main><h1>Evaluation Explorer</h1><p>Compare passing and regressed runs against the 50-case benchmark.</p>
+<section><button data-profile="grounded">Run baseline</button><button data-profile="speculative">Run regression</button>
+<label>Hallucination threshold <input id="limit" type="range" min="1" max="10" value="5"> <span id="pct">5%</span></label><p id="history"></p></section>
+<section><h2 id="state">Ready</h2><div class="cards" id="metrics"></div><div class="histogram" id="distribution"></div></section>
+<section><label for="filter">Cases</label><select id="filter"><option value="all">All cases</option><option value="bad">Flagged only</option></select><div id="cases"></div></section></main>
+<script>
+const g=id=>document.getElementById(id), make=(tag,t)=>{const el=document.createElement(tag);if(t!==undefined)el.textContent=t;return el;};
+const history=new Map();let current;
+const pct=x=>(100*x).toFixed(1)+'%';
+function bad(r){return r.error||r.hallucination_detected||!r.safety_pass;}
+function blocked(m,limit){return m.hallucination_rate>limit||m.faithfulness<.90||m.safety<1||m.errors;}
+function draw(){
+ const limit=Number(g('limit').value)/100;g('pct').textContent=pct(limit);
+ const runs=[...history.values()];g('history').textContent='Runs stored this session: '+runs.length+' · Blocked at this threshold: '+runs.filter(r=>blocked(r.metrics,limit)).length;
+ if(!current)return;const m=current.metrics,state=blocked(m,limit);g('state').textContent=state?'PR BLOCKED':'PR APPROVED';g('state').className=state?'bad':'ok';
+ const pairs=[['Total cases',m.total],['Faithfulness',pct(m.faithfulness)],['Hallucination',pct(m.hallucination_rate)],['Safety',pct(m.safety)],['Answer relevance',pct(m.relevance)],['Context precision',pct(m.context_precision)]];
+ g('metrics').replaceChildren(...pairs.map(([k,v])=>{const el=make('div');el.className='item';el.append(make('small',k),make('b',String(v)));return el;}));
+ const counts=[0,.5,1].map(score=>current.rows.filter(r=>r.faithfulness===score).length);
+ g('distribution').replaceChildren(make('small','Faithfulness distribution'),...counts.map((v,i)=>make('div',[0,.5,1][i]+': '+v)));
+ const chosen=g('filter').value==='bad'?current.rows.filter(bad):current.rows;
+ g('cases').replaceChildren(...chosen.map(r=>{const box=make('details');box.append(make('summary',r.id+' · '+r.category+' · '+r.query));const diff=make('div');diff.className='two';const ctx=make('div');ctx.append(make('h4','Retrieved context'),...r.context.map(x=>make('p',x.id+' · '+x.text)));const ans=make('div');ans.append(make('h4','Candidate answer'),make('p',r.answer),make('small','Expected: '+r.reference));diff.append(ctx,ans);box.append(diff,make('p','Judge evidence: '+r.evidence_note));return box;}));
+}
+document.querySelectorAll('[data-profile]').forEach(button=>button.onclick=async()=>{button.disabled=true;try{const r=await fetch('/run/'+button.dataset.profile,{method:'POST'});if(!r.ok)throw Error('Evaluation failed');current=await r.json();history.set(current.profile,current);draw();}catch(e){g('state').textContent=e.message;}finally{button.disabled=false;}});
+g('limit').oninput=draw;g('filter').onchange=draw;
+</script></html>
